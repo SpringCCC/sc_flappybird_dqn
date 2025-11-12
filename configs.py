@@ -75,9 +75,9 @@ class Config():
     resize_w = game_region['width'] // resize_scale
     
     #dqn
-    max_buffer = 2000
-    batch_size = 64
-    minmal_data_size = 200
+    max_buffer = 10000
+    batch_size = 256
+    minmal_data_size = 500
     n_actions = 2 # 0:up 1:down
     lr = 1e-4
     min_lr = 1e-6

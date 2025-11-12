@@ -57,13 +57,8 @@ class DQNet(nn.Module):
 
     def __init__(self):
         super(DQNet, self).__init__()
-
         self.number_of_actions = 2
-        self.gamma = 0.99
-        self.final_epsilon = 0.0001
-        self.initial_epsilon = 0.1
-        self.number_of_iterations = 2000000
-        self.replay_memory_size = 10000
+
 
         self.conv1 = nn.Conv2d(4, 32, 8, 4)
         self.relu1 = nn.ReLU(inplace=True)
@@ -109,6 +104,9 @@ class DQN_Agent():
         self.game_state = GameState()
         self.score_max = 0
         self.step_action = torch.zeros([config.n_actions], dtype=torch.float32)
+        self.number_of_iterations = 20000000
+        self.final_epsilon = 0.0001
+        self.initial_epsilon = 0.1
 
 
     def preprocess(self, x):
@@ -130,18 +128,6 @@ class DQN_Agent():
                 a = self.main_net(x)[0].argmax().item()
         return a
     
-    def reset(self):
-        self.score = 0
-        self.loss = []
-        self.trans = []
-        self.state, self.next_state = None, None
-        self.is_playing = False
-        self.env.sd.reset()
-
-    def do_stop(self):
-        self.writer.add_scalar("Loss/episode", np.asarray(self.loss).mean(), self.n_episode)
-        self.writer.add_scalar("Score/score", self.score, self.n_episode)
-        self.reset()
 
     def _gen_step_action(self, a):
         self.step_action *= 0
@@ -165,18 +151,21 @@ class DQN_Agent():
 
         # initialize epsilon value
         iteration = 0
-        epsilon_decrements = np.linspace(self.main_net.initial_epsilon, self.main_net.final_epsilon, self.main_net.number_of_iterations)
         loss_total = []
         reward_total = 0
         n_episode = 0
         update_n = 0
-        while iteration < self.main_net.number_of_iterations:
-            self.eps = epsilon_decrements[iteration]
+        max_score = 0
+        delta = (self.initial_epsilon - self.final_epsilon)/self.number_of_iterations
+        while iteration < self.number_of_iterations:
+            self.eps = max(self.final_epsilon, self.eps - delta)
             a = self.take_action(state)
             image_data_1, reward, terminal = self.game_state.frame_step(self._gen_step_action(a))
             image_data_1 = self._dopreprocess(image_data_1)
             state_1 = torch.cat((state[0, 1:, :, :], image_data_1), dim=0)[None]
             self.replay.store(state, a, reward, state_1, terminal)
+            state = state_1
+            
             if len(self.replay) > self.minmal_data_size:
                 loss = self.update_model()
                 update_n += 1
@@ -190,22 +179,23 @@ class DQN_Agent():
                 self.writer.add_scalar("Loss/episode", avg_loss, n_episode)
                 self.writer.add_scalar("Score/episode", self.game_state.score, n_episode)
                 self.writer.add_scalar("Reward/episode", reward_total, n_episode)
+                if self.game_state.score > max_score:
+                    max_score = self.game_state.score
+                    torch.save(self.main_net, "pretrained_model/best_score.pth")
                 n_episode += 1
                 loss_total = []
                 reward_total = 0
-            
+                self.game_state.__init__()
+                image_data, _, _ = self.game_state.frame_step(self._gen_step_action(0))
+                image_data = self._dopreprocess(image_data)
+                state = torch.cat((image_data, image_data, image_data, image_data), dim=0)[None]
 
-            state = state_1
             iteration += 1
-
-            if iteration % 25000 == 0:
-                torch.save(self.main_net, "pretrained_model/current_model_" + str(iteration) + ".pth")
-
+            if iteration % 200000 == 0:
+                torch.save(self.main_net, "pretrained_model/current_model_" + str(iteration//200000) + ".pth")
 
         self.writer.close()
 
-
-    
     def _compute_dqn_loss(self):
         trans = self.replay.sample() 
         state, next_state, reward, action, done = trans['state'], trans['next_state'], trans['reward'], trans['action'], trans['done']
@@ -230,8 +220,6 @@ class DQN_Agent():
         loss.backward()
         self.optmizer.step()
         return loss.item()
-        
-
     
 def main():
     agent = DQN_Agent()
@@ -239,7 +227,5 @@ def main():
         agent.train_dqn()
     except KeyboardInterrupt:
         print("\n采集停止，退出程序。")
-
-
 
 main()

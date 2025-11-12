@@ -181,7 +181,7 @@ class GameState:
                              self.upperPipes, self.lowerPipes)
         if isCrash:
             terminal = True
-            self.__init__()
+            # self.__init__()
             reward = -1
 
         # draw sprites
